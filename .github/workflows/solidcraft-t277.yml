@@ -1,0 +1,219 @@
+name: SolidCraft Test 277 - W23 next-main Drawing
+on:
+  push:
+    branches: [tests/solidcraft-t277]
+    paths: [.github/workflows/solidcraft-t277.yml]
+permissions:
+  contents: read
+jobs:
+  drawing:
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t277'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      LC_ALL: C
+      MAIN: fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+      CANDIDATE_TREE: a203e8216fe0b7462ad5365c7eb5f00155598f5a
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_INCREMENTAL: '0'
+      RUSTC_WRAPPER: ''
+      RUST_MIN_STACK: '8388608'
+      SOLIDCRAFT_TEST_RUNNER: nextest
+      SOLIDCRAFT_TEST_JOBS: '2'
+      NEXTEST_TEST_THREADS: '2'
+      ACTION_MATRIX_JOBS: '1'
+      SOLIDCRAFT_GPU: software
+      SOLIDCRAFT_REQUIRE_GPU: '1'
+      VIEWPORT_TEST_GPU: software
+      VIEWPORT_TEST_REQUIRE_GPU: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t277"
+          mkdir -p "$out"
+          test "$GITHUB_REPOSITORY" = Benny1496/ESP32-Victron-SolarSense-Bridge
+          test "$GITHUB_REF" = refs/heads/tests/solidcraft-t277
+          git show HEAD:tests/fixtures/t277/candidate.patch > "$out/candidate.patch"
+          git show HEAD:tests/fixtures/t277/expected.tsv > "$out/expected.tsv"
+          printf '%s  %s\n' '8b061a0c90a27da13f6d4ddae678ef2d50aae2e743db01ae20cff214e1e0a6cb' "$out/candidate.patch" | sha256sum --check
+          cut -f1,2 "$out/expected.tsv" | sha256sum | grep -Fx "4ed2c78f51806511a0e522d05c5d1edfc7047da16422f6914ab6d7553e2ebac8  -"
+          test "$(wc -l < "$out/expected.tsv")" -eq 558
+          git fetch --no-tags https://github.com/tangency-labs/solidcraft.git "$MAIN"
+          test "$(git rev-parse FETCH_HEAD)" = "$MAIN"
+          git checkout --detach "$MAIN"
+          git update-ref refs/remotes/origin/main "$MAIN"
+          git apply --index --check "$out/candidate.patch"
+          git apply --index "$out/candidate.patch"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git -c user.name="T277 validation" -c user.email="validation@example.invalid" commit -m "Reproduce reviewed W23 candidate"
+          test "$(git rev-parse HEAD^)" = "$MAIN"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test "$(git diff --name-only "$MAIN" HEAD | wc -l)" -eq 9
+          git diff --check "$MAIN" HEAD
+          test "$(git rev-parse refs/remotes/origin/main)" = fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/bom_tests.rs)" = 40e70e4e06006952a3d5190d9f441124f1e814e7
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/drawing_balloon_tests.rs)" = b6ac5da818a03a7a849e8b27c3181bd93b2078e1
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/drawing_table_tests.rs)" = 601f4c8cafb75f289230d3cba264cce790e54522
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/drawing_view_tests.rs)" = 51b5283ccfc3f374671173aff955d16128dfeee7
+          test "$(git rev-parse HEAD:crates/engine/src/tests.rs)" = 641e96f07621b9b132769bd734cb956088dd81b1
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/README.md)" = aad470020a03d19356ab17b64f836450dbf6fb45
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/assembly.json)" = 996054a941df730cb735a5ccb6b17793d3b74b1c
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/cases.json)" = b595af1237a2fda061c05be1c77dd2a915fc1c6c
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/validate.py)" = aede9373c242c13f68c2ccb1ef5fcfc19861050f
+          test "$(git rev-parse HEAD:Cargo.lock)" = c91455110b03a220e056ee65b10ead81a3baaf9a
+          test "$(git rev-parse HEAD:rust-toolchain.toml)" = 11983125a16416ca95bec2898d33cf65a94fe42c
+          test "$(git rev-parse HEAD:.cargo/config.toml)" = 35049cbcb13c204648d1f7897162492f05123199
+          test "$(git rev-parse HEAD:tests/KNOWN_FAILING_TESTS)" = e6952472adfab98c807e3288ab30cf342e653a85
+          test "$(git rev-parse HEAD:tests/QUARANTINED_TESTS)" = 25ee04f55b101837c2789f87be72d056ad1716e4
+          test "$(git rev-parse HEAD:xtask/src/known_failing.rs)" = bc95fa0f67b7204694f9e4f2b1301bcc5e6ba446
+          test "$(git rev-parse HEAD:scripts/ci/affected.py)" = 46ba836b08a0193c6b108d05f26f0b827e219def
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 67a36e915281aa309154d006ecdf1d4c495aec6e
+          test "$(git rev-parse HEAD:.config/nextest.toml)" = b726808f534382adad77074ec0e7d6660bf142ce
+          git show -s --format="%H%n%T%n%P" HEAD > "$out/candidate.txt"
+          git status --porcelain --untracked-files=all > "$out/worktree-before.txt"
+          test ! -s "$out/worktree-before.txt"
+          sha256sum Cargo.lock rust-toolchain.toml .config/nextest.toml tests/KNOWN_FAILING_TESTS tests/QUARANTINED_TESTS > "$out/config-sha256.txt"
+          printf "candidate ready\n" > "$out/state.txt"
+      - name: Set up official runner prerequisites
+        id: prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t277"
+          nproc; free -h; df -h .
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgl1 libegl1 mesa-utils vulkan-tools xvfb xauth x11-utils
+          dpkg-query -W mesa-vulkan-drivers libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgl1 libegl1 xvfb | tee "$out/gpu-packages.txt"
+          printf 'LIBGL_ALWAYS_SOFTWARE=1\nGALLIUM_DRIVER=llvmpipe\n' >> "$GITHUB_ENV"
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown 2>&1 | tee "$out/rust-install.log"
+          scripts/ci/build-jobs.sh | tee "$out/build-jobs.log"
+      - name: Install exact verified Nextest release
+        id: nextest_install
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t277"
+          tmp=$(mktemp -d "$RUNNER_TEMP/t277-nextest.XXXXXX")
+          trap 'rc=$?; printf "exit=%s\n" "$rc" > "$out/nextest-install-exit.txt"; rm -rf -- "$tmp"; exit "$rc"' EXIT
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          test "${CARGO_HOME:-$HOME/.cargo}" = "$HOME/.cargo"
+          getconf GNU_LIBC_VERSION | tee "$out/glibc-version.txt"
+          glibc=$(awk '$1 == "glibc" {print $2}' "$out/glibc-version.txt")
+          test -n "$glibc"
+          test "$(printf '%s\n' 2.27 "$glibc" | sort -V | head -n 1)" = 2.27
+          base=https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.150
+          stem=cargo-nextest-0.9.150-x86_64-unknown-linux-gnu
+          archive="$stem.tar.gz"
+          expected=b0959bc64232974224cf9fb22c915845398c0e8668fa7831eb5b43fb1eef781f
+          printf '%s  %s\n' "$expected" "$archive" > "$out/nextest-pinned.sha256"
+          curl_args=(--fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --retry-all-errors --retry-max-time 120 --connect-timeout 15 --max-time 120)
+          curl "${curl_args[@]}" --output "$out/nextest-publisher.sha256" "$base/$stem.sha256"
+          published=$(awk -v file="$archive" 'NF == 2 && ($2 == file || $2 == "*" file) {print $1; n++} END {if (n != 1) exit 1}' "$out/nextest-publisher.sha256")
+          test "$published" = "$expected"
+          curl "${curl_args[@]}" --output "$tmp/$archive" "$base/$archive"
+          (cd "$tmp" && sha256sum --check "$out/nextest-pinned.sha256") | tee "$out/nextest-archive-verification.txt"
+          python3 -I - "$tmp/$archive" "$tmp/cargo-nextest" <<'PYINSTALL'
+          import pathlib, shutil, sys, tarfile
+          with tarfile.open(sys.argv[1], 'r:gz') as archive:
+              members = [m for m in archive.getmembers() if m.name in ('cargo-nextest', './cargo-nextest')]
+              assert len(members) == 1 and members[0].isfile(), 'missing or unsafe cargo-nextest member'
+              assert 0 < members[0].size <= 128 * 1024 * 1024, 'unexpected binary size'
+              with archive.extractfile(members[0]) as src, pathlib.Path(sys.argv[2]).open('xb') as dst:
+                  shutil.copyfileobj(src, dst)
+          PYINSTALL
+          install -m 0755 "$tmp/cargo-nextest" "$HOME/.cargo/bin/cargo-nextest"
+          test "$(command -v cargo-nextest)" = "$HOME/.cargo/bin/cargo-nextest"
+          sha256sum "$HOME/.cargo/bin/cargo-nextest" > "$out/nextest-binary.sha256"
+          cargo +1.99.1 nextest --version | tee "$out/nextest-install-version.txt"
+          grep -Eq '^cargo-nextest 0\.9\.150( |$)' "$out/nextest-install-version.txt"
+      - name: Verify software GL and Vulkan
+        id: gpu_probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t277"
+          xvfb-run -a -s '-screen 0 1280x720x24 +extension GLX -nolisten tcp' glxinfo -B 2>&1 | tee "$out/glxinfo.txt"
+          grep -Ei 'OpenGL renderer string:.*llvmpipe' "$out/glxinfo.txt"
+          xvfb-run -a -s '-screen 0 1280x720x24 +extension GLX -nolisten tcp' vulkaninfo --summary 2>&1 | tee "$out/vulkaninfo.txt"
+          grep -Ei 'deviceName.*llvmpipe|deviceName.*lavapipe' "$out/vulkaninfo.txt"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          sha256sum --check "$out/config-sha256.txt"
+          printf 'setup verified\n' > "$out/state.txt"
+          (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload setup checkpoint before expensive work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t277-setup
+          path: ${{ runner.temp }}/t277
+          if-no-files-found: error
+      - name: Drawing function and official baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t277"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          sha256sum --check "$out/config-sha256.txt"
+          set +e
+          timeout --signal=TERM --kill-after=30s 240m xvfb-run -a -s '-screen 0 1280x720x24 +extension GLX -nolisten tcp' cargo +1.99.1 nextest run --locked --cargo-profile ci --profile ci --no-tests=fail --ignore-default-filter --no-fail-fast --retries 0 --test-threads 2 -p solidcraft-engine --lib -E 'default() & not (binary(action_matrix) & test(=action_matrix_sample)) & test(/^(cmd::(bom|drawing_balloon|drawing_table|drawing_view)::tests|drawing_scene::tests)::/) & not (package(=solidcraft-gpu) & test(/^path::/))' 2>&1 | tee "$out/drawing.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'nextest=%s tee=%s\n' "${codes[@]}" > "$out/nextest-status.txt"
+          test "${codes[1]}" -eq 0
+          test "${codes[0]}" -eq 0 || test "${codes[0]}" -eq 100
+          test -s "$CARGO_TARGET_DIR/nextest/ci/junit.xml"
+          cp "$CARGO_TARGET_DIR/nextest/ci/junit.xml" "$out/junit.xml"
+          python3 -I - "$out" <<'PY'
+          import collections, json, pathlib, sys, xml.etree.ElementTree as ET
+          out = pathlib.Path(sys.argv[1])
+          expected = {}
+          for line in (out / 'expected.tsv').read_text().splitlines():
+              binary, name, group = line.split('\t')
+              assert (binary, name) not in expected
+              expected[binary, name] = group
+          assert len(expected) == 558
+          root = ET.parse(out / 'junit.xml').getroot()
+          cases = list(root.iter('testcase'))
+          found = collections.defaultdict(list)
+          for suite in root.iter('testsuite'):
+              for case in suite.findall('testcase'):
+                  key = (suite.attrib['name'], case.attrib['name'])
+                  outcome = next((k for k in ('failure','error','skipped') if case.find(k) is not None), 'pass')
+                  found[key].append(outcome)
+          missing = sorted(set(expected)-set(found))
+          extra = sorted(set(found)-set(expected))
+          bad = sorted(k for k,v in found.items() if len(v)!=1 or 'skipped' in v)
+          w23_bad = sorted(k for k,v in expected.items() if v=='w23' and found.get(k)!=['pass'])
+          failures = sorted(k for k,v in found.items() if v != ['pass'])
+          report = dict(expected=558, found=len(found), cases=len(cases), missing=missing, extra=extra, bad=bad, w23_bad=w23_bad, failures=failures, outcomes=[dict(binary=k[0],test=k[1],outcome=v) for k,v in sorted(found.items())])
+          (out/'coverage.json').write_text(json.dumps(report,indent=2)+'\n')
+          assert len(cases)==558 and not (missing or extra or bad or w23_bad)
+          assert set(failures) <= {('solidcraft-engine','cmd::drawing_view::tests::a_cylinders_sides_meet_its_rims_from_every_corner')}
+          PY
+          cargo +1.99.1 xtask known-failing --junit "$out/junit.xml" --nextest-exit "${codes[0]}" 2>&1 | tee "$out/known-failing.log"
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt"
+          test ! -s "$out/worktree-final.txt"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          sha256sum --check "$out/config-sha256.txt"
+          printf 'drawing function passed\n' > "$out/state.txt"
+      - name: Retain final runner diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t277"
+          mkdir -p "$out"
+          { nproc; free -h; df -h .; } > "$out/resources-final.txt"
+          (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: t277-drawing-final
+          path: ${{ runner.temp }}/t277
+          if-no-files-found: error
