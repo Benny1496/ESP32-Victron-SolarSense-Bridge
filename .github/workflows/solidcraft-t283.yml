@@ -1,0 +1,75 @@
+name: SolidCraft Test 283 - Log retention probe (expected failure)
+on:
+  push:
+    branches: [tests/solidcraft-t283]
+permissions:
+  contents: read
+jobs:
+  diagnostic-probe:
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t283'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-tree -r --name-only HEAD)" = "$(printf '%s\n' .github/workflows/solidcraft-t283.yml tests/fixtures/t283/capture.sh tests/fixtures/t283/probe.sh)"
+          out="$RUNNER_TEMP/t283"
+          mkdir -p "$out/setup"
+          {
+            printf 'test=T283\nrun_id=%s\nrun_attempt=%s\ncommit=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$(git rev-parse HEAD)"
+            printf 'phase_one=bash tests/fixtures/t283/probe.sh checkpoint\n'
+            printf 'phase_two=bash tests/fixtures/t283/probe.sh failure\n'
+            printf 'compiler_parallelism=not applicable (no build)\n'
+            printf 'expected_failure_exit=42\nsample_interval_seconds=5 (probe only; production 300)\n'
+            bash --version
+            nproc
+            free -h
+            df -h .
+          } > "$out/setup/report.txt"
+          sha256sum tests/fixtures/t283/capture.sh tests/fixtures/t283/probe.sh > "$out/setup/script-sha256.txt"
+          (cd "$out/setup" && sha256sum report.txt script-sha256.txt > SHA256SUMS)
+      - name: Upload setup before probe
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t283-setup-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t283/setup
+          if-no-files-found: error
+      - name: Completed phase
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/fixtures/t283/capture.sh "$RUNNER_TEMP/t283/phase-one" 5 bash tests/fixtures/t283/probe.sh checkpoint
+          (cd "$RUNNER_TEMP/t283/phase-one" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload completed phase before failure
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t283-phase-one-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t283/phase-one
+          if-no-files-found: error
+      - name: Intentional failure (exit 42)
+        shell: bash
+        run: |
+          bash tests/fixtures/t283/capture.sh "$RUNNER_TEMP/t283/phase-two" 5 bash tests/fixtures/t283/probe.sh failure
+      - name: Final diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t283"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; } > "$out/final-resources.txt"
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload final diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t283-final-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t283
+          if-no-files-found: error
