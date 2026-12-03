@@ -1,0 +1,493 @@
+name: SolidCraft Test 285 - W23 Native Linux checkpointed
+on:
+  push:
+    branches: [tests/solidcraft-t285]
+permissions:
+  contents: read
+env:
+    LC_ALL: C
+    MAIN: fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+    CANDIDATE_TREE: 89518be7644e2b32135f1db40f0cca38db0b69ab
+    CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    CARGO_INCREMENTAL: '0'
+    RUSTC_WRAPPER: ''
+    RUSTUP_TOOLCHAIN: '1.99.1'
+    CARGO_TERM_COLOR: always
+    SOLIDCRAFT_GPU: software
+    SOLIDCRAFT_REQUIRE_GPU: '1'
+    VIEWPORT_TEST_GPU: software
+    VIEWPORT_TEST_REQUIRE_GPU: '1'
+    RUST_MIN_STACK: '8388608'
+    ACTION_MATRIX_JOBS: '12'
+    EVENT_NAME: push
+    FULL: 'true'
+    PACKAGES: ''
+    GPU_SHARDS: 'false'
+    WARM_DISK: 'false'
+    PYTHON_CLIENT: 'false'
+    TYPESCRIPT_CLIENT: 'false'
+jobs:
+  build1:
+    name: T285 build 1 - 30 min slice
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t285'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    outputs:
+      kind: ${{ steps.compile.outputs.kind }}
+      artifact: ${{ steps.compile.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/t285/setup.sh "$RUNNER_TEMP/t285-setup.sh"
+          bash "$RUNNER_TEMP/t285-setup.sh"
+      - name: Upload setup before work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-setup-build1-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/setup
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Compile full workspace or save checkpoint
+        id: compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/t285/setup/driver.sh" build 1 30
+      - name: Persist build checkpoint or final archive
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.compile.outputs.artifact }}
+          path: ${{ runner.temp }}/t285/payload
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Seal diagnostic checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t285/diag"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; cat /proc/loadavg; } > "$out/final-resources.txt"
+          git rev-parse HEAD HEAD^{tree} > "$out/final-commit-tree.txt" 2>&1 || true
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt" 2>&1 || true
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload diagnostic checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-diag-build1-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/diag
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+  build2:
+    name: T285 build 2 - 30 min slice
+    needs: build1
+    if: ${{ needs.build1.result == 'success' && needs.build1.outputs.kind == 'checkpoint' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    outputs:
+      kind: ${{ steps.compile.outputs.kind }}
+      artifact: ${{ steps.compile.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/t285/setup.sh "$RUNNER_TEMP/t285-setup.sh"
+          bash "$RUNNER_TEMP/t285-setup.sh"
+      - name: Upload setup before work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-setup-build2-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/setup
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Restore last verified build checkpoint
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.build1.outputs.artifact }}
+          path: ${{ runner.temp }}/t285/input
+      - name: Compile full workspace or save checkpoint
+        id: compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/t285/setup/driver.sh" build 2 30
+      - name: Persist build checkpoint or final archive
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.compile.outputs.artifact }}
+          path: ${{ runner.temp }}/t285/payload
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Seal diagnostic checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t285/diag"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; cat /proc/loadavg; } > "$out/final-resources.txt"
+          git rev-parse HEAD HEAD^{tree} > "$out/final-commit-tree.txt" 2>&1 || true
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt" 2>&1 || true
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload diagnostic checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-diag-build2-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/diag
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+  build3:
+    name: T285 build 3 - 50 min slice
+    needs: build2
+    if: ${{ needs.build2.result == 'success' && needs.build2.outputs.kind == 'checkpoint' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      kind: ${{ steps.compile.outputs.kind }}
+      artifact: ${{ steps.compile.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/t285/setup.sh "$RUNNER_TEMP/t285-setup.sh"
+          bash "$RUNNER_TEMP/t285-setup.sh"
+      - name: Upload setup before work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-setup-build3-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/setup
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Restore last verified build checkpoint
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.build2.outputs.artifact }}
+          path: ${{ runner.temp }}/t285/input
+      - name: Compile full workspace or save checkpoint
+        id: compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/t285/setup/driver.sh" build 3 50
+      - name: Persist build checkpoint or final archive
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.compile.outputs.artifact }}
+          path: ${{ runner.temp }}/t285/payload
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Require complete archive at final build stage
+        env:
+          BUILD_KIND: ${{ steps.compile.outputs.kind }}
+        shell: bash
+        run: |
+          test "$BUILD_KIND" = archive
+      - name: Seal diagnostic checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t285/diag"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; cat /proc/loadavg; } > "$out/final-resources.txt"
+          git rev-parse HEAD HEAD^{tree} > "$out/final-commit-tree.txt" 2>&1 || true
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt" 2>&1 || true
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload diagnostic checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-diag-build3-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/diag
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+  inventory:
+    name: T285 full native inventory
+    needs: [build1, build2, build3]
+    if: ${{ always() && !cancelled() && needs.build1.result == 'success' && (needs.build2.result == 'success' || needs.build2.result == 'skipped') && (needs.build3.result == 'success' || needs.build3.result == 'skipped') && (needs.build1.outputs.kind == 'archive' || needs.build2.outputs.kind == 'archive' || needs.build3.outputs.kind == 'archive') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      archive: ${{ steps.identity.outputs.archive }}
+      inventory: ${{ steps.identity.outputs.inventory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/t285/setup.sh "$RUNNER_TEMP/t285-setup.sh"
+          bash "$RUNNER_TEMP/t285-setup.sh"
+      - name: Upload setup before work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-setup-inventory-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/setup
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Retrieve completed test archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.build3.outputs.kind == 'archive' && needs.build3.outputs.artifact || needs.build2.outputs.kind == 'archive' && needs.build2.outputs.artifact || needs.build1.outputs.artifact }}
+          path: ${{ runner.temp }}/t285/input
+      - name: List exact native test selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/t285/setup/driver.sh" inventory
+      - name: Persist full test identity inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-inventory-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/inventory
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Publish immutable artifact names
+        id: identity
+        env:
+          ARCHIVE: ${{ needs.build3.outputs.kind == 'archive' && needs.build3.outputs.artifact || needs.build2.outputs.kind == 'archive' && needs.build2.outputs.artifact || needs.build1.outputs.artifact }}
+        shell: bash
+        run: |
+          printf 'archive=%s\ninventory=t285-inventory-%s\n' "$ARCHIVE" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Seal diagnostic checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t285/diag"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; cat /proc/loadavg; } > "$out/final-resources.txt"
+          git rev-parse HEAD HEAD^{tree} > "$out/final-commit-tree.txt" 2>&1 || true
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt" 2>&1 || true
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload diagnostic checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-diag-inventory-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/diag
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+  shards:
+    name: T285 native shard ${{ matrix.shard }}/3
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/t285/setup.sh "$RUNNER_TEMP/t285-setup.sh"
+          bash "$RUNNER_TEMP/t285-setup.sh"
+      - name: Upload setup before work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-setup-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/setup
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Retrieve common test archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.inventory.outputs.archive }}
+          path: ${{ runner.temp }}/t285/input
+      - name: Run official native filter and shard
+        id: run_shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/t285/setup/driver.sh" shard "$SHARD"
+      - name: Persist original shard JUnit and exit
+        if: always() && steps.run_shard.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/result
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Seal diagnostic checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t285/diag"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; cat /proc/loadavg; } > "$out/final-resources.txt"
+          git rev-parse HEAD HEAD^{tree} > "$out/final-commit-tree.txt" 2>&1 || true
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt" 2>&1 || true
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload diagnostic checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-diag-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/diag
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+  labels:
+    name: T285 command translation catalogs
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/t285/setup.sh "$RUNNER_TEMP/t285-setup.sh"
+          bash "$RUNNER_TEMP/t285-setup.sh"
+      - name: Upload setup before work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-setup-labels-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/setup
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Retrieve common test archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.inventory.outputs.archive }}
+          path: ${{ runner.temp }}/t285/input
+      - name: Official i18n check
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/t285/setup/driver.sh" labels
+      - name: Seal diagnostic checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t285/diag"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; cat /proc/loadavg; } > "$out/final-resources.txt"
+          git rev-parse HEAD HEAD^{tree} > "$out/final-commit-tree.txt" 2>&1 || true
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt" 2>&1 || true
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload diagnostic checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-diag-labels-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/diag
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+  grade:
+    name: T285 complete coverage and official grading
+    needs: [inventory, shards, labels]
+    if: ${{ always() && !cancelled() && needs.inventory.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/t285/setup.sh "$RUNNER_TEMP/t285-setup.sh"
+          bash "$RUNNER_TEMP/t285-setup.sh"
+      - name: Upload setup before work
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-setup-grade-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/setup
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
+      - name: Retrieve full expected test inventory
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.inventory.outputs.inventory }}
+          path: ${{ runner.temp }}/t285/inventory
+      - name: Retrieve all original shard reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: t285-shard-*-*
+          path: ${{ runner.temp }}/t285/results
+      - name: Check exact coverage and run official grader
+        env:
+          SHARDS_RESULT: ${{ needs.shards.result }}
+          LABELS_RESULT: ${{ needs.labels.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/t285/setup/driver.sh" grade
+      - name: Seal diagnostic checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t285/diag"
+          mkdir -p "$out"
+          { date -u +%FT%TZ; free -h; df -h .; cat /proc/loadavg; } > "$out/final-resources.txt"
+          git rev-parse HEAD HEAD^{tree} > "$out/final-commit-tree.txt" 2>&1 || true
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt" 2>&1 || true
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload diagnostic checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t285-diag-grade-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t285/diag
+          retention-days: 14
+          compression-level: 6
+          if-no-files-found: error
