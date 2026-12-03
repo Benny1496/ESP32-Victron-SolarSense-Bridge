@@ -1,0 +1,414 @@
+name: SolidCraft Test 278 - W23 Format and repository checks
+on:
+  push:
+    branches: [tests/solidcraft-t278]
+    paths: [.github/workflows/solidcraft-t278.yml]
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t278'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      LC_ALL: C
+      MAIN: fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+      CANDIDATE_TREE: a203e8216fe0b7462ad5365c7eb5f00155598f5a
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_INCREMENTAL: '0'
+      RUSTUP_TOOLCHAIN: '1.99.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          mkdir -p "$out"
+          test "$GITHUB_REPOSITORY" = Benny1496/ESP32-Victron-SolarSense-Bridge
+          test "$GITHUB_REF" = refs/heads/tests/solidcraft-t278
+          git show HEAD:tests/fixtures/t278/candidate.patch > "$out/candidate.patch"
+          git show HEAD:tests/fixtures/t278/expected.tsv > "$out/expected.tsv"
+          printf '%s  %s\n' '8b061a0c90a27da13f6d4ddae678ef2d50aae2e743db01ae20cff214e1e0a6cb' "$out/candidate.patch" | sha256sum --check
+          cut -f1,2 "$out/expected.tsv" | sha256sum | grep -Fx "4ed2c78f51806511a0e522d05c5d1edfc7047da16422f6914ab6d7553e2ebac8  -"
+          test "$(wc -l < "$out/expected.tsv")" -eq 558
+          git fetch --no-tags https://github.com/tangency-labs/solidcraft.git "$MAIN"
+          test "$(git rev-parse FETCH_HEAD)" = "$MAIN"
+          git checkout --detach "$MAIN"
+          git update-ref refs/remotes/origin/main "$MAIN"
+          git apply --index --check "$out/candidate.patch"
+          git apply --index "$out/candidate.patch"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git -c user.name="T277 validation" -c user.email="validation@example.invalid" commit -m "Reproduce reviewed W23 candidate"
+          test "$(git rev-parse HEAD^)" = "$MAIN"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test "$(git diff --name-only "$MAIN" HEAD | wc -l)" -eq 9
+          git diff --check "$MAIN" HEAD
+          test "$(git rev-parse refs/remotes/origin/main)" = fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/bom_tests.rs)" = 40e70e4e06006952a3d5190d9f441124f1e814e7
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/drawing_balloon_tests.rs)" = b6ac5da818a03a7a849e8b27c3181bd93b2078e1
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/drawing_table_tests.rs)" = 601f4c8cafb75f289230d3cba264cce790e54522
+          test "$(git rev-parse HEAD:crates/engine/src/cmd/drawing_view_tests.rs)" = 51b5283ccfc3f374671173aff955d16128dfeee7
+          test "$(git rev-parse HEAD:crates/engine/src/tests.rs)" = 641e96f07621b9b132769bd734cb956088dd81b1
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/README.md)" = aad470020a03d19356ab17b64f836450dbf6fb45
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/assembly.json)" = 996054a941df730cb735a5ccb6b17793d3b74b1c
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/cases.json)" = b595af1237a2fda061c05be1c77dd2a915fc1c6c
+          test "$(git rev-parse HEAD:tests/fixtures/w23-assembly-sheet/validate.py)" = aede9373c242c13f68c2ccb1ef5fcfc19861050f
+          test "$(git rev-parse HEAD:Cargo.lock)" = c91455110b03a220e056ee65b10ead81a3baaf9a
+          test "$(git rev-parse HEAD:rust-toolchain.toml)" = 11983125a16416ca95bec2898d33cf65a94fe42c
+          test "$(git rev-parse HEAD:.cargo/config.toml)" = 35049cbcb13c204648d1f7897162492f05123199
+          test "$(git rev-parse HEAD:tests/KNOWN_FAILING_TESTS)" = e6952472adfab98c807e3288ab30cf342e653a85
+          test "$(git rev-parse HEAD:tests/QUARANTINED_TESTS)" = 25ee04f55b101837c2789f87be72d056ad1716e4
+          test "$(git rev-parse HEAD:xtask/src/known_failing.rs)" = bc95fa0f67b7204694f9e4f2b1301bcc5e6ba446
+          test "$(git rev-parse HEAD:scripts/ci/affected.py)" = 46ba836b08a0193c6b108d05f26f0b827e219def
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 67a36e915281aa309154d006ecdf1d4c495aec6e
+          test "$(git rev-parse HEAD:.config/nextest.toml)" = b726808f534382adad77074ec0e7d6660bf142ce
+          git show -s --format="%H%n%T%n%P" HEAD > "$out/candidate.txt"
+          git status --porcelain --untracked-files=all > "$out/worktree-before.txt"
+          test ! -s "$out/worktree-before.txt"
+          sha256sum Cargo.lock rust-toolchain.toml .config/nextest.toml tests/KNOWN_FAILING_TESTS tests/QUARANTINED_TESTS > "$out/config-sha256.txt"
+          printf "candidate ready\n" > "$out/state.txt"
+      - name: Set up pinned toolchain and repository scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          { nproc; free -h; df -h .; } > "$out/resources-before.txt"
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt 2>&1 | tee "$out/rust-install.log"
+          cargo --version
+          rustc --version
+          node --version
+          git diff --no-renames --name-only -z "$MAIN" HEAD > "$out/changed-paths.nul"
+          python3 -I scripts/ci/affected.py --paths "$out/changed-paths.nul" | tee "$out/affected.txt"
+          grep -Fx 'full=true' "$out/affected.txt"
+          printf 'setup verified\n' > "$out/state.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t278-setup
+          path: ${{ runner.temp }}/t278
+          if-no-files-found: error
+      - name: CI 01 - Format
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-01.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-01.log"
+          cargo fmt --all -- --check
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-01.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 02 - Asset attribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-02.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-02.log"
+          cargo xtask assets
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-02.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 03 - UI icon standards and review tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-03.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-03.log"
+          cargo xtask icons
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-03.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 04 - Licences
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-04.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-04.log"
+          cargo xtask licences --check
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-04.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 05 - Package includes
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-05.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-05.log"
+          cargo xtask package-includes
+          cargo test -p xtask package_includes --locked
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-05.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 06 - Dependency layers
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-06.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-06.log"
+          cargo xtask layers
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-06.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 07 - Universal UI containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-07.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-07.log"
+          cargo xtask ui-containers
+          cargo test -p xtask ui_containers --locked
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-07.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 08 - Sorted lists
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-08.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-08.log"
+          cargo xtask lists
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-08.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 09 - Translations in the complete catalogs
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-09.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-09.log"
+          cargo xtask i18n --check --no-registry
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-09.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 10 - Model decisions use exact geometry, not meshes
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-10.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-10.log"
+          cargo xtask mesh-decisions
+          cargo test -p xtask mesh_decisions --locked
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-10.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 11 - Apps compute no geometry
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-11.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-11.log"
+          cargo xtask app-geometry
+          cargo test -p xtask app_geometry --locked
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-11.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 12 - UI text is read by checked ids
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-12.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-12.log"
+          cargo xtask ui-text-ids
+          cargo test -p xtask ui_text_ids --locked
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-12.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 13 - Agent router and skills cite real files
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-13.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-13.log"
+          cargo xtask skills
+          cargo test -p xtask skills --locked
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-13.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 14 - Design format pending changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-14.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-14.log"
+          bash scripts/test-format-pending.sh
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-14.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 15 - Web app offline use and updates (headless Chrome)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-15.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-15.log"
+          cargo xtask web-offline-test || echo "::warning title=Web app offline test failed (non-blocking, #14591)::cargo xtask web-offline-test failed; see this step's log. Tracked in #14591."
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-15.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 16 - Affected-package selection self-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-16.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-16.log"
+          python3 -I scripts/ci/test_affected.py
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-16.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 17 - Merge-of-main detection self-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-17.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-17.log"
+          python3 -I scripts/ci/test_main_merge.py
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-17.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 18 - Drawing acceptance fixture contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-18.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-18.log"
+          if test -f tests/fixtures/w23a-drawing-updates/validate.py; then
+            python3 -I tests/fixtures/w23a-drawing-updates/validate.py
+          fi
+          if test -f tests/fixtures/w23-assembly-sheet/validate.py; then
+            python3 -I tests/fixtures/w23-assembly-sheet/validate.py
+          fi
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-18.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: CI 19 - Claim, triage and PR-check bot tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          printf 'started\n' > "$out/check-19.status"
+          set +e
+          bash -eo pipefail <<'T278_GATE' 2>&1 | tee "$out/check-19.log"
+          node --test scripts/claim/*.test.js scripts/triage/*.test.js scripts/pr-checks/*.test.js
+          T278_GATE
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'command=%s tee=%s\n' "${codes[@]}" > "$out/check-19.status"
+          test "${codes[0]}" -eq 0
+          test "${codes[1]}" -eq 0
+      - name: Verify unchanged candidate and complete checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          sha256sum --check "$out/config-sha256.txt"
+          git status --porcelain --untracked-files=all > "$out/worktree-final.txt"
+          test ! -s "$out/worktree-final.txt"
+          for n in $(seq -w 1 19); do grep -Fx 'command=0 tee=0' "$out/check-$n.status"; done
+          printf 'all 19 official repository check steps passed (offline warning policy unchanged)\n' > "$out/state.txt"
+      - name: Retain final diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t278"
+          mkdir -p "$out"
+          { nproc; free -h; df -h .; } > "$out/resources-final.txt"
+          (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: t278-repository-final
+          path: ${{ runner.temp }}/t278
+          if-no-files-found: error
