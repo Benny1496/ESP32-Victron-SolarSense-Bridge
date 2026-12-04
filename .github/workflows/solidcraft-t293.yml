@@ -1,0 +1,152 @@
+name: SolidCraft T293 - Native Linux modeling document and CPU rendering components
+on:
+  push:
+    branches: [tests/solidcraft-t293]
+permissions:
+  contents: read
+env:
+  MAIN: fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+  CANDIDATE_COMMIT: 498818f4c252978ba99bf40f4ab30e3adc6c7743
+  CANDIDATE_TREE: 89518be7644e2b32135f1db40f0cca38db0b69ab
+  RUSTUP_TOOLCHAIN: '1.99.1'
+  CARGO_BUILD_JOBS: '2'
+  CARGO_INCREMENTAL: '0'
+  RUST_MIN_STACK: '8388608'
+  RUSTC_WRAPPER: ''
+  LC_ALL: C
+  SOLIDCRAFT_GPU: software
+  SOLIDCRAFT_REQUIRE_GPU: '1'
+  VIEWPORT_TEST_GPU: software
+  VIEWPORT_TEST_REQUIRE_GPU: '1'
+jobs:
+  foundation:
+    name: T293 modeling document and CPU rendering native tests
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t293'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and record setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="$GITHUB_WORKSPACE/tests/fixtures/t293"
+          out="$RUNNER_TEMP/t293/setup"
+          mkdir -p "$out"
+          test "$(git ls-tree -r --name-only HEAD)" = "$(printf '%s\n' .github/workflows/solidcraft-t293.yml tests/fixtures/t293/candidate.patch tests/fixtures/t293/reproduce_checkout.sh)"
+          printf '%s  %s\n' 540083631a5ef08d5e534528592e8f20f0a2f04871fa99a7b5b6e61e58b687ac "$f/candidate.patch" 8121208ee278670e7d1895d96aa17c169e66aa58630b6ba301ec713b87ed4484 "$f/reproduce_checkout.sh" | sha256sum --check
+          bash "$f/reproduce_checkout.sh" "$RUNNER_TEMP/t293-source" https://github.com/tangency-labs/solidcraft.git "$MAIN" "$f/candidate.patch" "$CANDIDATE_TREE" "$CANDIDATE_COMMIT" | tee "$out/checkout.log"
+          cd "$RUNNER_TEMP/t293-source"
+          git show -s --format='%H%n%T%n%P' HEAD > "$out/candidate.txt"
+          git diff --check "$MAIN" HEAD
+          test "$(git diff --name-only "$MAIN" HEAD | wc -l)" -eq 9
+          test "$(git rev-parse HEAD:tests/KNOWN_FAILING_TESTS)" = e6952472adfab98c807e3288ab30cf342e653a85
+          test "$(git rev-parse HEAD:.config/nextest.toml)" = b726808f534382adad77074ec0e7d6660bf142ce
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo metadata --locked --no-deps --format-version 1 > "$out/workspace.json"
+          test "$(git rev-parse HEAD:Cargo.toml)" = d31686c580d72f4108c427f29d763d57d1d892ae
+          test "$(git rev-parse HEAD:crates/smlib/Cargo.toml)" = be75c9a471f23b4d95669f160d9f4447ad494f5a
+          test "$(git rev-parse HEAD:crates/develop/Cargo.toml)" = 2762a20e84c3a8e01d86fb79b4309e55f763ec6f
+          test "$(git rev-parse HEAD:crates/features-frames/Cargo.toml)" = a715444f089c593c685169ef3245e1b8b05b0d67
+          test "$(git rev-parse HEAD:crates/features-fabrication/Cargo.toml)" = 746cb86bc6f8cd971432816cb265830605a08edd
+          test "$(git rev-parse HEAD:crates/features-cell-grid/Cargo.toml)" = 3d7de149fbc34c8168b1cfa93cffc339de5f2c7c
+          test "$(git rev-parse HEAD:crates/features-shaft-spline/Cargo.toml)" = 621384bb12804acf9a57e56c09d44e8f8bfbe498
+          test "$(git rev-parse HEAD:crates/features-weld/Cargo.toml)" = 104326adbd7cea1a3060cf20298e798ba6943427
+          test "$(git rev-parse HEAD:crates/mesh-fit/Cargo.toml)" = da2cd8bd114c6f285f608931a9febbebbfebea1d
+          test "$(git rev-parse HEAD:crates/kernel/services/Cargo.toml)" = 8290c797b304454d3de15315de64ec3a527df4cc
+          test "$(git rev-parse HEAD:crates/kernel-probe/Cargo.toml)" = ebdbdaeadc2c8c46d124bdc44a6e26b2b98975f5
+          test "$(git rev-parse HEAD:crates/features-plastic/Cargo.toml)" = 3fe21b972fd078fd371d707547cce344c2191339
+          test "$(git rev-parse HEAD:crates/features-cam/Cargo.toml)" = d1f000726d872cbbdc9d03ec698ea7c28776d8f2
+          test "$(git rev-parse HEAD:crates/profile/Cargo.toml)" = 40afdec9887ad78f1ed1f74576a1db2ae25f08ee
+          test "$(git rev-parse HEAD:crates/dynamics/Cargo.toml)" = 16b1e0b2c4a260ff00a4120a4e1f95a90708368e
+          test "$(git rev-parse HEAD:crates/doc/Cargo.toml)" = 1fc8350ef70defa8de973a6fd81e5bb966fa7eff
+          test "$(git rev-parse HEAD:crates/render/Cargo.toml)" = 6816b404e0fff9c7fda7cca3bd6013bb7ea154c9
+          test "$(git rev-parse HEAD:crates/viewport/Cargo.toml)" = eefaa50a2762148fdefd6a76417b4173b24098b1
+          test "$(git rev-parse HEAD:crates/color/Cargo.toml)" = 29bfffcd355b2b2ed6f1f12414bcdad340b097a7
+          python3 -c 'import json,sys,pathlib; d=json.load(open(sys.argv[1])); root=pathlib.Path(d["workspace_root"]).resolve(); expected={"solidcraft-smlib":"smlib","solidcraft-develop":"develop","solidcraft-features-frames":"features-frames","solidcraft-features-fabrication":"features-fabrication","solidcraft-features-cell-grid":"features-cell-grid","solidcraft-features-shaft-spline":"features-shaft-spline","solidcraft-features-weld":"features-weld","solidcraft-mesh-fit":"mesh-fit","solidcraft-kernel-services":"kernel/services","solidcraft-kernel-probe":"kernel-probe","solidcraft-features-plastic":"features-plastic","solidcraft-features-cam":"features-cam","solidcraft-profile":"profile","solidcraft-dynamics":"dynamics","solidcraft-doc":"doc","solidcraft-render":"render","solidcraft-viewport":"viewport","solidcraft-color":"color"}; members=set(d["workspace_members"]); found={p["name"]:pathlib.Path(p["manifest_path"]).resolve() for p in d["packages"] if p["id"] in members}; bad=[n for n,folder in expected.items() if found.get(n)!=root/"crates"/folder/"Cargo.toml"]; print("Workspace:",root,"\nSelected:", {n:str(found.get(n)) for n in expected},"\nMissing or wrong path:",bad); sys.exit(1 if bad or root!=pathlib.Path.cwd().resolve() else 0)' "$out/workspace.json" | tee "$out/workspace-check.txt"
+          { date -u; rustc -vV; cargo --version; nproc; free -h; df -h .; } > "$out/runtime.txt"
+          printf '%s\n' 'Partial native scope: solidcraft-smlib, solidcraft-develop, solidcraft-features-frames, solidcraft-features-fabrication, solidcraft-features-cell-grid, solidcraft-features-shaft-spline, solidcraft-features-weld, solidcraft-mesh-fit, solidcraft-kernel-services, solidcraft-kernel-probe, solidcraft-features-plastic, solidcraft-features-cam, solidcraft-profile, solidcraft-dynamics, solidcraft-doc, solidcraft-render, solidcraft-viewport, solidcraft-color; explicit features: solidcraft-render/raytrace-cpu,solidcraft-render/test-support,solidcraft-profile/enabled; full workspace and integration gates outstanding. Target total duration ~30 min, job guard 75 min.' > "$out/scope.txt"
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
+        with:
+          tool: cargo-nextest@0.9.150
+      - name: Confirm Nextest and seal setup evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t293/setup"
+          cd "$RUNNER_TEMP/t293-source"
+          cargo nextest --version | tee "$out/nextest.txt"
+          grep -Eq '^cargo-nextest 0\.9\.150( |$)' "$out/nextest.txt"
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload early setup evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t293-setup-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t293/setup
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Compile and run selected native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/t293-source"
+          out="$RUNNER_TEMP/t293/tests"
+          mkdir -p "$out"
+          export CARGO_TARGET_DIR="$PWD/target"
+          rm -f target/nextest/ci/junit.xml
+          (while :; do { date -u +%FT%TZ; free -m; df -m .; } | tee -a "$out/resources.log"; sleep 60; done) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
+          date -u +%FT%TZ > "$out/start.txt"
+          set +e
+          cargo nextest run -p solidcraft-smlib -p solidcraft-develop -p solidcraft-features-frames -p solidcraft-features-fabrication -p solidcraft-features-cell-grid -p solidcraft-features-shaft-spline -p solidcraft-features-weld -p solidcraft-mesh-fit -p solidcraft-kernel-services -p solidcraft-kernel-probe -p solidcraft-features-plastic -p solidcraft-features-cam -p solidcraft-profile -p solidcraft-dynamics -p solidcraft-doc -p solidcraft-render -p solidcraft-viewport -p solidcraft-color --features solidcraft-render/raytrace-cpu,solidcraft-render/test-support,solidcraft-profile/enabled --cargo-profile ci --locked --profile ci --no-tests=fail --ignore-default-filter -E '(not (package(solidcraft-kernel) & binary(boolean_props))) & not (package(=solidcraft-gpu) & test(/^path::/))' 2>&1 | tee "$out/nextest.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[0]}" > "$out/nextest-exit.txt"
+          printf '%s\n' "${codes[1]}" > "$out/tee-exit.txt"
+          date -u +%FT%TZ > "$out/end.txt"
+          if [ -f target/nextest/ci/junit.xml ]; then cp target/nextest/ci/junit.xml "$out/junit.xml"; fi
+          test "${codes[1]}" -eq 0
+          if [ "${codes[0]}" -ne 0 ] && [ "${codes[0]}" -ne 100 ]; then exit "${codes[0]}"; fi
+          test -s "$out/junit.xml"
+      - name: Save test output before grading
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t293-native-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t293/tests
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Official known-failing grading
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/t293-source"
+          out="$RUNNER_TEMP/t293/tests"
+          export CARGO_TARGET_DIR="$PWD/target"
+          grade="$RUNNER_TEMP/t293/grade"
+          mkdir -p "$grade"
+          status=$(cat "$out/nextest-exit.txt")
+          set +e
+          cargo xtask known-failing --junit "$out/junit.xml" --nextest-exit "$status" 2>&1 | tee "$grade/known-failing.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[0]}" > "$grade/exit.txt"
+          test "${codes[1]}" -eq 0
+          test "${codes[0]}" -eq 0
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          git status --porcelain --untracked-files=no > "$grade/worktree.txt"
+          test ! -s "$grade/worktree.txt"
+          printf '%s\n' 'PASS: selected component scope only; full Native Linux and W23 integration still outstanding.' > "$grade/result.txt"
+      - name: Save grading evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t293-grade-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t293/grade
+          if-no-files-found: warn
+          retention-days: 14
