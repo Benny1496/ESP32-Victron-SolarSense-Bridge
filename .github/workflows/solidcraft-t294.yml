@@ -1,0 +1,139 @@
+name: SolidCraft T294 - Native Linux file formats and data exchange components
+on:
+  push:
+    branches: [tests/solidcraft-t294]
+permissions:
+  contents: read
+env:
+  MAIN: fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+  CANDIDATE_COMMIT: 498818f4c252978ba99bf40f4ab30e3adc6c7743
+  CANDIDATE_TREE: 89518be7644e2b32135f1db40f0cca38db0b69ab
+  RUSTUP_TOOLCHAIN: '1.99.1'
+  CARGO_BUILD_JOBS: '2'
+  CARGO_INCREMENTAL: '0'
+  RUST_MIN_STACK: '8388608'
+  RUSTC_WRAPPER: ''
+  LC_ALL: C
+  SOLIDCRAFT_GPU: software
+  SOLIDCRAFT_REQUIRE_GPU: '1'
+  VIEWPORT_TEST_GPU: software
+  VIEWPORT_TEST_REQUIRE_GPU: '1'
+jobs:
+  foundation:
+    name: T294 file formats and data exchange native tests
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t294'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and record setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="$GITHUB_WORKSPACE/tests/fixtures/t294"
+          out="$RUNNER_TEMP/t294/setup"
+          mkdir -p "$out"
+          test "$(git ls-tree -r --name-only HEAD)" = "$(printf '%s\n' .github/workflows/solidcraft-t294.yml tests/fixtures/t294/candidate.patch tests/fixtures/t294/reproduce_checkout.sh)"
+          printf '%s  %s\n' 540083631a5ef08d5e534528592e8f20f0a2f04871fa99a7b5b6e61e58b687ac "$f/candidate.patch" 8121208ee278670e7d1895d96aa17c169e66aa58630b6ba301ec713b87ed4484 "$f/reproduce_checkout.sh" | sha256sum --check
+          bash "$f/reproduce_checkout.sh" "$RUNNER_TEMP/t294-source" https://github.com/tangency-labs/solidcraft.git "$MAIN" "$f/candidate.patch" "$CANDIDATE_TREE" "$CANDIDATE_COMMIT" | tee "$out/checkout.log"
+          cd "$RUNNER_TEMP/t294-source"
+          git show -s --format='%H%n%T%n%P' HEAD > "$out/candidate.txt"
+          git diff --check "$MAIN" HEAD
+          test "$(git diff --name-only "$MAIN" HEAD | wc -l)" -eq 9
+          test "$(git rev-parse HEAD:tests/KNOWN_FAILING_TESTS)" = e6952472adfab98c807e3288ab30cf342e653a85
+          test "$(git rev-parse HEAD:.config/nextest.toml)" = b726808f534382adad77074ec0e7d6660bf142ce
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo metadata --locked --no-deps --format-version 1 > "$out/workspace.json"
+          test "$(git rev-parse HEAD:Cargo.toml)" = d31686c580d72f4108c427f29d763d57d1d892ae
+          test "$(git rev-parse HEAD:crates/cadmpeg/Cargo.toml)" = d22470fd649be7597199ec8da70c9213d50f8e24
+          test "$(git rev-parse HEAD:crates/io/Cargo.toml)" = 837617b20402e7eb0afcea75a0b740c848c59a52
+          test "$(git rev-parse HEAD:crates/exchange/Cargo.toml)" = bd87fa7bcf658f7c7106094bc08e7379d09abecd
+          test "$(git rev-parse HEAD:crates/design-preview/Cargo.toml)" = 89e831a5802021eeca119d47cc3cdd5c7f3a3ae8
+          test "$(git rev-parse HEAD:apps/solidcraft-quicklook/Cargo.toml)" = 185fe02c4214b9d0b3d16eefce73e9a76afcf805
+          python3 -c 'import json,sys,pathlib; d=json.load(open(sys.argv[1])); root=pathlib.Path(d["workspace_root"]).resolve(); expected={"solidcraft-cadmpeg":"crates/cadmpeg","solidcraft-io":"crates/io","solidcraft-exchange":"crates/exchange","solidcraft-design-preview":"crates/design-preview","solidcraft-quicklook":"apps/solidcraft-quicklook"}; members=set(d["workspace_members"]); found={p["name"]:pathlib.Path(p["manifest_path"]).resolve() for p in d["packages"] if p["id"] in members}; bad=[n for n,folder in expected.items() if found.get(n)!=root/folder/"Cargo.toml"]; print("Workspace:",root,"\nSelected:", {n:str(found.get(n)) for n in expected},"\nMissing or wrong path:",bad); sys.exit(1 if bad or root!=pathlib.Path.cwd().resolve() else 0)' "$out/workspace.json" | tee "$out/workspace-check.txt"
+          { date -u; rustc -vV; cargo --version; nproc; free -h; df -h .; } > "$out/runtime.txt"
+          printf '%s\n' 'Partial native scope: solidcraft-cadmpeg, solidcraft-io, solidcraft-exchange, solidcraft-design-preview, solidcraft-quicklook; Linux package-default features; Quick Look macOS runtime not exercised; full workspace and integration gates outstanding. Target total duration ~30 min, job guard 75 min.' > "$out/scope.txt"
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
+        with:
+          tool: cargo-nextest@0.9.150
+      - name: Confirm Nextest and seal setup evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t294/setup"
+          cd "$RUNNER_TEMP/t294-source"
+          cargo nextest --version | tee "$out/nextest.txt"
+          grep -Eq '^cargo-nextest 0\.9\.150( |$)' "$out/nextest.txt"
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload early setup evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t294-setup-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t294/setup
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Compile and run selected native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/t294-source"
+          out="$RUNNER_TEMP/t294/tests"
+          mkdir -p "$out"
+          export CARGO_TARGET_DIR="$PWD/target"
+          rm -f target/nextest/ci/junit.xml
+          (while :; do { date -u +%FT%TZ; free -m; df -m .; } | tee -a "$out/resources.log"; sleep 60; done) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
+          date -u +%FT%TZ > "$out/start.txt"
+          set +e
+          cargo nextest run -p solidcraft-cadmpeg -p solidcraft-io -p solidcraft-exchange -p solidcraft-design-preview -p solidcraft-quicklook --cargo-profile ci --locked --profile ci --no-tests=fail --ignore-default-filter -E '(not (package(solidcraft-kernel) & binary(boolean_props))) & not (package(=solidcraft-gpu) & test(/^path::/))' 2>&1 | tee "$out/nextest.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[0]}" > "$out/nextest-exit.txt"
+          printf '%s\n' "${codes[1]}" > "$out/tee-exit.txt"
+          date -u +%FT%TZ > "$out/end.txt"
+          if [ -f target/nextest/ci/junit.xml ]; then cp target/nextest/ci/junit.xml "$out/junit.xml"; fi
+          test "${codes[1]}" -eq 0
+          if [ "${codes[0]}" -ne 0 ] && [ "${codes[0]}" -ne 100 ]; then exit "${codes[0]}"; fi
+          test -s "$out/junit.xml"
+      - name: Save test output before grading
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t294-native-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t294/tests
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Official known-failing grading
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/t294-source"
+          out="$RUNNER_TEMP/t294/tests"
+          export CARGO_TARGET_DIR="$PWD/target"
+          grade="$RUNNER_TEMP/t294/grade"
+          mkdir -p "$grade"
+          status=$(cat "$out/nextest-exit.txt")
+          set +e
+          cargo xtask known-failing --junit "$out/junit.xml" --nextest-exit "$status" 2>&1 | tee "$grade/known-failing.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[0]}" > "$grade/exit.txt"
+          test "${codes[1]}" -eq 0
+          test "${codes[0]}" -eq 0
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          git status --porcelain --untracked-files=no > "$grade/worktree.txt"
+          test ! -s "$grade/worktree.txt"
+          printf '%s\n' 'PASS: selected component scope only; full Native Linux and W23 integration still outstanding.' > "$grade/result.txt"
+      - name: Save grading evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t294-grade-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t294/grade
+          if-no-files-found: warn
+          retention-days: 14
