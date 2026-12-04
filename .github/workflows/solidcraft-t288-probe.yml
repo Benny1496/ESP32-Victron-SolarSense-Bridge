@@ -1,0 +1,90 @@
+name: SolidCraft T288-P - actual Cargo kernel handoff proof
+on:
+  push:
+    branches: [tests/solidcraft-t288-probe]
+permissions:
+  contents: read
+env:
+  MAIN: fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+  CANDIDATE_COMMIT: 498818f4c252978ba99bf40f4ab30e3adc6c7743
+  CANDIDATE_TREE: 89518be7644e2b32135f1db40f0cca38db0b69ab
+  RUSTUP_TOOLCHAIN: '1.99.1'
+  LC_ALL: C
+jobs:
+  first:
+    name: T288-P build actual SolidCore kernel
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t288-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reproduce unchanged W23 checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="$GITHUB_WORKSPACE/tests/fixtures/t288-probe"
+          bash "$f/reproduce_checkout.sh" "$RUNNER_TEMP/t288-source" https://github.com/tangency-labs/solidcraft.git "$MAIN" "$f/candidate.patch" "$CANDIDATE_TREE" "$CANDIDATE_COMMIT"
+          rustup toolchain install 1.99.1 --profile minimal
+      - name: Build kernel and preserve verified inputs and artefacts
+        shell: bash
+        run: bash tests/fixtures/t288-probe/probe.sh first
+      - name: Upload kernel checkpoint
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t288-probe-kernel-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t288-probe/payload
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Preserve first-build diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t288-probe-first-diag-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t288-probe/diag
+          retention-days: 14
+          if-no-files-found: warn
+  second:
+    name: T288-P restore and prove kernel reuse
+    needs: first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reproduce independent unchanged W23 checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="$GITHUB_WORKSPACE/tests/fixtures/t288-probe"
+          bash "$f/reproduce_checkout.sh" "$RUNNER_TEMP/t288-source" https://github.com/tangency-labs/solidcraft.git "$MAIN" "$f/candidate.patch" "$CANDIDATE_TREE" "$CANDIDATE_COMMIT"
+          rustup toolchain install 1.99.1 --profile minimal
+      - name: Download checkpoint from first runner
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: t288-probe-kernel-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t288-probe/input
+      - name: Verify and restore actual inputs and fingerprint state
+        shell: bash
+        run: bash tests/fixtures/t288-probe/probe.sh second
+      - name: Preserve verified restore evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t288-probe-restore-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t288-probe/restore
+          retention-days: 14
+          if-no-files-found: error
+      - name: Repeat identical Cargo build and require no rebuild
+        shell: bash
+        run: bash tests/fixtures/t288-probe/probe.sh verify
+      - name: Preserve second-build diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t288-probe-second-diag-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t288-probe/diag
+          retention-days: 14
+          if-no-files-found: warn
