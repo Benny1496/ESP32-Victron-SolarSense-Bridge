@@ -1,0 +1,129 @@
+name: SolidCraft T289 - Native Linux foundation components
+on:
+  push:
+    branches: [tests/solidcraft-t289]
+permissions:
+  contents: read
+env:
+  MAIN: fcad8075a74c7d4b6bbb1958f2268db26e5fdcf3
+  CANDIDATE_COMMIT: 498818f4c252978ba99bf40f4ab30e3adc6c7743
+  CANDIDATE_TREE: 89518be7644e2b32135f1db40f0cca38db0b69ab
+  RUSTUP_TOOLCHAIN: '1.99.1'
+  CARGO_BUILD_JOBS: '2'
+  CARGO_INCREMENTAL: '0'
+  RUST_MIN_STACK: '8388608'
+  RUSTC_WRAPPER: ''
+  LC_ALL: C
+  SOLIDCRAFT_GPU: software
+  SOLIDCRAFT_REQUIRE_GPU: '1'
+  VIEWPORT_TEST_GPU: software
+  VIEWPORT_TEST_REQUIRE_GPU: '1'
+jobs:
+  foundation:
+    name: T289 foundation native tests
+    if: github.repository == 'Benny1496/ESP32-Victron-SolarSense-Bridge' && github.ref == 'refs/heads/tests/solidcraft-t289'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reproduce pinned W23 candidate and record setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="$GITHUB_WORKSPACE/tests/fixtures/t289"
+          out="$RUNNER_TEMP/t289/setup"
+          mkdir -p "$out"
+          test "$(git ls-tree -r --name-only HEAD)" = "$(printf '%s\n' .github/workflows/solidcraft-t289.yml tests/fixtures/t289/candidate.patch tests/fixtures/t289/reproduce_checkout.sh)"
+          printf '%s  %s\n' 540083631a5ef08d5e534528592e8f20f0a2f04871fa99a7b5b6e61e58b687ac "$f/candidate.patch" 8121208ee278670e7d1895d96aa17c169e66aa58630b6ba301ec713b87ed4484 "$f/reproduce_checkout.sh" | sha256sum --check
+          bash "$f/reproduce_checkout.sh" "$RUNNER_TEMP/t289-source" https://github.com/tangency-labs/solidcraft.git "$MAIN" "$f/candidate.patch" "$CANDIDATE_TREE" "$CANDIDATE_COMMIT" | tee "$out/checkout.log"
+          cd "$RUNNER_TEMP/t289-source"
+          git show -s --format='%H%n%T%n%P' HEAD > "$out/candidate.txt"
+          git diff --check "$MAIN" HEAD
+          test "$(git diff --name-only "$MAIN" HEAD | wc -l)" -eq 9
+          test "$(git rev-parse HEAD:tests/KNOWN_FAILING_TESTS)" = e6952472adfab98c807e3288ab30cf342e653a85
+          test "$(git rev-parse HEAD:.config/nextest.toml)" = b726808f534382adad77074ec0e7d6660bf142ce
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo metadata --locked --no-deps --format-version 1 > "$out/workspace.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); m=set(d["workspace_members"]); assert {"solidcore-kernel","solidcore-record","cad-values"} <= {p["name"] for p in d["packages"] if p["id"] in m}' "$out/workspace.json"
+          { date -u; rustc -vV; cargo --version; nproc; free -h; df -h .; } > "$out/runtime.txt"
+          printf '%s\n' 'Partial native scope: solidcore-kernel, solidcore-record, cad-values; full workspace and integration gates outstanding. Target total duration ~30 min, job guard 75 min.' > "$out/scope.txt"
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
+        with:
+          tool: cargo-nextest@0.9.150
+      - name: Confirm Nextest and seal setup evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/t289/setup"
+          cargo nextest --version | tee "$out/nextest.txt"
+          grep -Eq '^cargo-nextest 0\.9\.150( |$)' "$out/nextest.txt"
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload early setup evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t289-setup-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t289/setup
+          if-no-files-found: error
+          retention-days: 14
+      - name: Compile and run selected native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/t289-source"
+          out="$RUNNER_TEMP/t289/tests"
+          mkdir -p "$out"
+          rm -f target/nextest/ci/junit.xml
+          (while :; do { date -u +%FT%TZ; free -m; df -m .; } | tee -a "$out/resources.log"; sleep 60; done) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
+          date -u +%FT%TZ > "$out/start.txt"
+          set +e
+          cargo nextest run -p solidcore-kernel -p solidcore-record -p cad-values --cargo-profile ci --locked --profile ci --no-tests=fail --ignore-default-filter -E '(not (package(solidcraft-kernel) & binary(boolean_props))) & not (package(=solidcraft-gpu) & test(/^path::/))' 2>&1 | tee "$out/nextest.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[0]}" > "$out/nextest-exit.txt"
+          printf '%s\n' "${codes[1]}" > "$out/tee-exit.txt"
+          date -u +%FT%TZ > "$out/end.txt"
+          if [ -f target/nextest/ci/junit.xml ]; then cp target/nextest/ci/junit.xml "$out/junit.xml"; fi
+          test "${codes[1]}" -eq 0
+          if [ "${codes[0]}" -ne 0 ] && [ "${codes[0]}" -ne 100 ]; then exit "${codes[0]}"; fi
+          test -s "$out/junit.xml"
+      - name: Save test output before grading
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t289-native-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t289/tests
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Official known-failing grading
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/t289-source"
+          out="$RUNNER_TEMP/t289/tests"
+          grade="$RUNNER_TEMP/t289/grade"
+          mkdir -p "$grade"
+          status=$(cat "$out/nextest-exit.txt")
+          set +e
+          cargo xtask known-failing --junit "$out/junit.xml" --nextest-exit "$status" 2>&1 | tee "$grade/known-failing.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[0]}" > "$grade/exit.txt"
+          test "${codes[1]}" -eq 0
+          test "${codes[0]}" -eq 0
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          git status --porcelain --untracked-files=no > "$grade/worktree.txt"
+          test ! -s "$grade/worktree.txt"
+          printf '%s\n' 'PASS: selected component scope only; full Native Linux and W23 integration still outstanding.' > "$grade/result.txt"
+      - name: Save grading evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: t289-grade-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t289/grade
+          if-no-files-found: warn
+          retention-days: 14
